@@ -5,7 +5,6 @@ from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QGroupBox, QComboBox, QPushButton
 )
-from PyQt6.QtCore import QUrl
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 
 from database import get_session
@@ -15,8 +14,7 @@ from models import Sample, AdjustmentRecord
 class StatsPage(QWidget):
     def __init__(self):
         super().__init__()
-        self._temp_dir = tempfile.mkdtemp(prefix="pyecharts_")
-        self._current_html = None
+        self._temp_files = []
         self._init_ui()
 
     def _init_ui(self):
@@ -50,7 +48,6 @@ class StatsPage(QWidget):
         chart_group = QGroupBox("图表展示")
         chart_layout = QVBoxLayout(chart_group)
         self.web_view = QWebEngineView()
-        self.web_view.setMinimumHeight(500)
         chart_layout.addWidget(self.web_view)
         layout.addWidget(chart_group)
 
@@ -88,7 +85,7 @@ class StatsPage(QWidget):
             from pyecharts.charts import Pie, Bar, Line
             from pyecharts import options as opts
         except ImportError:
-            self._show_message("<h3 style='color:red;padding:40px;'>pyecharts 未安装，请执行 pip install pyecharts</h3>")
+            self.web_view.setHtml("<h3 style='color:red;padding:40px;'>pyecharts 未安装，请执行 pip install pyecharts</h3>")
             return
 
         session = get_session()
@@ -106,10 +103,6 @@ class StatsPage(QWidget):
         finally:
             session.close()
 
-    def _show_message(self, html):
-        self._current_html = None
-        self.web_view.setHtml(html)
-
     def _render_status_pie(self, samples):
         from pyecharts.charts import Pie
         from pyecharts import options as opts
@@ -120,31 +113,20 @@ class StatsPage(QWidget):
 
         data = [(k, v) for k, v in status_counts.items()]
         if not data:
-            self._show_message("<h3 style='padding:40px;text-align:center;'>暂无数据</h3>")
+            self.web_view.setHtml("<h3 style='padding:40px;'>暂无数据</h3>")
             return
 
-        pie = Pie(init_opts=opts.InitOpts(width="100%", height="480px", bg_color="#ffffff"))
+        pie = Pie()
         pie.add(
             "试样状态",
             data,
             radius=["40%", "70%"],
-            label_opts=opts.LabelOpts(formatter="{b}: {c} ({d}%)", font_size=13),
+            label_opts=opts.LabelOpts(formatter="{b}: {c} ({d}%)"),
         )
         pie.set_global_opts(
-            title_opts=opts.TitleOpts(
-                title="试样状态分布",
-                subtitle=f"共计 {len(samples)} 条试样",
-                title_textstyle_opts=opts.TextStyleOpts(font_size=20, font_weight="bold"),
-                pos_left="center",
-            ),
-            legend_opts=opts.LegendOpts(
-                orient="vertical",
-                pos_top="15%",
-                pos_left="2%",
-                textstyle_opts=opts.TextStyleOpts(font_size=13),
-            ),
+            title_opts=opts.TitleOpts(title="试样状态分布"),
+            legend_opts=opts.LegendOpts(orient="vertical", pos_top="15%", pos_left="2%"),
         )
-        pie.set_colors(["#3498db", "#f39c12", "#27ae60", "#95a5a6"])
         self._show_chart(pie)
 
     def _render_direction_bar(self, samples):
@@ -156,44 +138,21 @@ class StatsPage(QWidget):
             dir_counts[s.transform_direction] = dir_counts.get(s.transform_direction, 0) + 1
 
         if not dir_counts:
-            self._show_message("<h3 style='padding:40px;text-align:center;'>暂无数据</h3>")
+            self.web_view.setHtml("<h3 style='padding:40px;'>暂无数据</h3>")
             return
 
         sorted_items = sorted(dir_counts.items(), key=lambda x: -x[1])
         x_data = [item[0] for item in sorted_items]
         y_data = [item[1] for item in sorted_items]
 
-        bar = Bar(init_opts=opts.InitOpts(width="100%", height="480px", bg_color="#ffffff"))
+        bar = Bar()
         bar.add_xaxis(x_data)
-        bar.add_yaxis(
-            "数量",
-            y_data,
-            label_opts=opts.LabelOpts(position="top", font_size=12, font_weight="bold"),
-            bar_max_width="60",
-        )
+        bar.add_yaxis("数量", y_data, color="#3498db")
         bar.set_global_opts(
-            title_opts=opts.TitleOpts(
-                title="改造方向分布",
-                subtitle=f"共 {len(dir_counts)} 种改造方向",
-                title_textstyle_opts=opts.TextStyleOpts(font_size=20, font_weight="bold"),
-                pos_left="center",
-            ),
-            xaxis_opts=opts.AxisOpts(
-                axislabel_opts=opts.LabelOpts(rotate=30, font_size=12),
-                name="改造方向",
-                name_textstyle_opts=opts.TextStyleOpts(font_size=13),
-            ),
-            yaxis_opts=opts.AxisOpts(
-                name="数量",
-                name_textstyle_opts=opts.TextStyleOpts(font_size=13),
-                axislabel_opts=opts.LabelOpts(font_size=12),
-            ),
-            datazoom_opts=[
-                opts.DataZoomOpts(type_="inside", range_start=0, range_end=100),
-                opts.DataZoomOpts(type_="slider", range_start=0, range_end=100, pos_bottom="5%"),
-            ],
+            title_opts=opts.TitleOpts(title="改造方向分布"),
+            xaxis_opts=opts.AxisOpts(axislabel_opts=opts.LabelOpts(rotate=30)),
+            yaxis_opts=opts.AxisOpts(name="数量"),
         )
-        bar.set_colors(["#3498db"])
         self._show_chart(bar)
 
     def _render_eval_bar(self, session):
@@ -206,46 +165,24 @@ class StatsPage(QWidget):
             eval_counts[r.result_eval] = eval_counts.get(r.result_eval, 0) + 1
 
         if not eval_counts:
-            self._show_message("<h3 style='padding:40px;text-align:center;'>暂无数据</h3>")
+            self.web_view.setHtml("<h3 style='padding:40px;'>暂无数据</h3>")
             return
 
         order = ["成功", "部分成功", "失败"]
         x_data = [k for k in order if k in eval_counts]
         y_data = [eval_counts[k] for k in x_data]
-        color_map = {"成功": "#27ae60", "部分成功": "#f39c12", "失败": "#e74c3c"}
-        color_list = [color_map[k] for k in x_data]
+        colors = {"成功": "#27ae60", "部分成功": "#f39c12", "失败": "#e74c3c"}
 
-        bar = Bar(init_opts=opts.InitOpts(width="100%", height="480px", bg_color="#ffffff"))
+        bar = Bar()
         bar.add_xaxis(x_data)
         bar.add_yaxis(
             "次数",
             y_data,
-            label_opts=opts.LabelOpts(position="top", font_size=14, font_weight="bold"),
-            bar_max_width="120",
+            itemstyle_opts=opts.ItemStyleOpts(color=lambda params: colors.get(params, "#3498db")),
         )
-        bar.set_colors(color_list)
         bar.set_global_opts(
-            title_opts=opts.TitleOpts(
-                title="调整结果评价统计",
-                subtitle=f"共 {len(records)} 条调整记录",
-                title_textstyle_opts=opts.TextStyleOpts(font_size=20, font_weight="bold"),
-                pos_left="center",
-            ),
-            xaxis_opts=opts.AxisOpts(
-                axislabel_opts=opts.LabelOpts(font_size=14, font_weight="bold"),
-                name="评价结果",
-                name_textstyle_opts=opts.TextStyleOpts(font_size=13),
-            ),
-            yaxis_opts=opts.AxisOpts(
-                name="次数",
-                name_textstyle_opts=opts.TextStyleOpts(font_size=13),
-                axislabel_opts=opts.LabelOpts(font_size=12),
-            ),
-            tooltip_opts=opts.TooltipOpts(
-                trigger="axis",
-                axis_pointer_type="shadow",
-                formatter="{b}: {c} 次",
-            ),
+            title_opts=opts.TitleOpts(title="调整结果评价统计"),
+            yaxis_opts=opts.AxisOpts(name="次数"),
         )
         self._show_chart(bar)
 
@@ -259,93 +196,37 @@ class StatsPage(QWidget):
             month_counts[key] = month_counts.get(key, 0) + 1
 
         if not month_counts:
-            self._show_message("<h3 style='padding:40px;text-align:center;'>暂无数据</h3>")
+            self.web_view.setHtml("<h3 style='padding:40px;'>暂无数据</h3>")
             return
 
         sorted_items = sorted(month_counts.items())
         x_data = [item[0] for item in sorted_items]
         y_data = [item[1] for item in sorted_items]
-        max_val = max(y_data) if y_data else 1
 
-        line = Line(init_opts=opts.InitOpts(width="100%", height="480px", bg_color="#ffffff"))
+        line = Line()
         line.add_xaxis(x_data)
         line.add_yaxis(
             "打样数量",
             y_data,
             is_smooth=True,
-            linestyle_opts=opts.LineStyleOpts(width=3, color="#e67e22"),
-            areastyle_opts=opts.AreaStyleOpts(opacity=0.3, color="#e67e22"),
-            label_opts=opts.LabelOpts(position="top", font_size=12, font_weight="bold"),
-            symbol_size=10,
-            markpoint_opts=opts.MarkPointOpts(
-                data=[
-                    opts.MarkPointItem(type_="max", name="峰值"),
-                    opts.MarkPointItem(type_="min", name="低谷"),
-                ]
-            ),
-            markline_opts=opts.MarkLineOpts(
-                data=[opts.MarkLineItem(type_="average", name="平均值")]
-            ),
+            linestyle_opts=opts.LineStyleOpts(width=3),
+            areastyle_opts=opts.AreaStyleOpts(opacity=0.3),
         )
         line.set_global_opts(
-            title_opts=opts.TitleOpts(
-                title="月度打样趋势",
-                subtitle=f"共 {len(x_data)} 个月 / 总计 {sum(y_data)} 条试样",
-                title_textstyle_opts=opts.TextStyleOpts(font_size=20, font_weight="bold"),
-                pos_left="center",
-            ),
-            xaxis_opts=opts.AxisOpts(
-                axislabel_opts=opts.LabelOpts(rotate=30, font_size=12),
-                name="月份",
-                name_textstyle_opts=opts.TextStyleOpts(font_size=13),
-            ),
-            yaxis_opts=opts.AxisOpts(
-                name="打样数量",
-                name_textstyle_opts=opts.TextStyleOpts(font_size=13),
-                axislabel_opts=opts.LabelOpts(font_size=12),
-                max_=max_val + 1,
-            ),
-            tooltip_opts=opts.TooltipOpts(
-                trigger="axis",
-                formatter="{b}<br/>打样: {c} 条",
-            ),
-            datazoom_opts=[
-                opts.DataZoomOpts(type_="inside", range_start=0, range_end=100),
-            ],
+            title_opts=opts.TitleOpts(title="月度打样趋势"),
+            xaxis_opts=opts.AxisOpts(axislabel_opts=opts.LabelOpts(rotate=30)),
+            yaxis_opts=opts.AxisOpts(name="数量"),
         )
-        line.set_colors(["#e67e22"])
         self._show_chart(line)
 
     def _show_chart(self, chart):
-        import uuid
-        filename = f"chart_{uuid.uuid4().hex}.html"
-        filepath = os.path.join(self._temp_dir, filename)
-
-        try:
-            chart.render(filepath)
-        except Exception as e:
-            self._show_message(f"<h3 style='color:red;padding:40px;'>渲染图表失败：{str(e)}</h3>")
-            return
-
-        self._current_html = filepath
-        self.web_view.load(QUrl.fromLocalFile(filepath))
-        self._cleanup_old_files(filepath)
-
-    def _cleanup_old_files(self, keep_file: str):
-        try:
-            for fname in os.listdir(self._temp_dir):
-                fpath = os.path.join(self._temp_dir, fname)
-                if fpath != keep_file and fname.startswith("chart_"):
-                    try:
-                        os.unlink(fpath)
-                    except Exception:
-                        pass
-        except Exception:
-            pass
+        html_content = chart.render_embed()
+        self.web_view.setHtml(html_content)
 
     def cleanup(self):
-        import shutil
-        try:
-            shutil.rmtree(self._temp_dir, ignore_errors=True)
-        except Exception:
-            pass
+        for f in self._temp_files:
+            try:
+                os.unlink(f)
+            except Exception:
+                pass
+        self._temp_files.clear()
